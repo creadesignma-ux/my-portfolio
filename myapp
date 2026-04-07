@@ -1,0 +1,350 @@
+import streamlit as st
+import pandas as pd
+import gspread
+from oauth2client.service_account import ServiceAccountCredentials
+import base64
+
+# =============================================================================
+# 🎨 CONFIGURATION "QUIET LUXURY" & PAGE
+# =============================================================================
+
+st.set_page_config(
+    page_title="CreaDesign.ma | Portfolio Professionnel",
+    page_icon="✨",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
+
+# Palette de couleurs "Quiet Luxury"
+COLORS = {
+    "primary": "#2C2C2C",      # Anthracite profond
+    "secondary": "#B8A57E",    # Or brossé
+    "bg": "#FAFAF8",           # Blanc cassé
+    "text": "#333333",
+    "light_text": "#666666",
+    "border": "#E5E5E5"
+}
+
+# Injection CSS personnalisé pour overriding Streamlit
+st.markdown(f"""
+    <style>
+        /* Global Reset & Fonts */
+        @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400;600&family=Inter:wght@300;400;500&display=swap');
+
+        :root {{
+            --primary: {COLORS['primary']};
+            --secondary: {COLORS['secondary']};
+            --bg: {COLORS['bg']};
+        }}
+
+        body {{
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg);
+            color: var(--primary);
+        }}
+
+        h1, h2, h3, h4 {{
+            font-family: 'Cormorant Garamond', serif;
+            font-weight: 400;
+            color: var(--primary);
+        }}
+
+        /* Override Streamlit Containers */
+        .stApp {{
+            background-color: var(--bg);
+        }}
+
+        /* Custom Buttons */
+        .stButton > button {{
+            background-color: var(--primary);
+            color: white;
+            border: 1px solid var(--primary);
+            border-radius: 4px;
+            padding: 0.75rem 1.5rem;
+            font-family: 'Inter', sans-serif;
+            font-weight: 500;
+            transition: all 0.3s ease;
+        }}
+
+        .stButton > button:hover {{
+            background-color: var(--secondary);
+            border-color: var(--secondary);
+            transform: translateY(-2px);
+        }}
+
+        /* Cards Styling */
+        .property-card {{
+            background: white;
+            border: 1px solid {COLORS['border']};
+            border-radius: 8px;
+            overflow: hidden;
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+        }}
+
+        .property-card:hover {{
+            transform: translateY(-5px);
+            box-shadow: 0 10px 30px rgba(0,0,0,0.08);
+        }}
+
+        .property-image {{
+            height: 250px;
+            object-fit: cover;
+            width: 100%;
+        }}
+
+        .property-content {{
+            padding: 1.5rem;
+        }}
+
+        .property-title {{
+            font-family: 'Cormorant Garamond', serif;
+            font-size: 1.5rem;
+            margin-bottom: 0.5rem;
+            color: {COLORS['primary']};
+        }}
+
+        .property-meta {{
+            font-size: 0.875rem;
+            color: {COLORS['light_text']};
+            margin-bottom: 1rem;
+        }}
+
+        .testimonial-card {{
+            background: white;
+            padding: 2rem;
+            border-left: 3px solid {COLORS['secondary']};
+            margin-bottom: 1.5rem;
+        }}
+
+        .testimonial-text {{
+            font-style: italic;
+            color: {COLORS['text']};
+            margin-bottom: 1rem;
+        }}
+
+        .testimonial-author {{
+            font-weight: 600;
+            color: {COLORS['primary']};
+        }}
+
+        /* Sidebar Styling */
+        section[data-testid="stSidebar"] {{
+            background-color: {COLORS['bg']};
+        }}
+        
+        /* Hide default Streamlit footer */
+        #MainMenu {{visibility: hidden;}}
+        footer {{visibility: hidden;}}
+    </style>
+""", unsafe_allow_html=True)
+
+# =============================================================================
+# 📊 DATA LOADING (Google Sheets or Mock Data)
+# =============================================================================
+
+@st.cache_data
+def load_data():
+    """
+    Charge les données depuis Google Sheets si configuré,
+    sinon utilise des données de démo.
+    """
+    try:
+        # 🟢 OPTION GOOGLE SHEETS (Décommenter pour utiliser)
+        # scope = ["https://spreadsheets.google.com/feeds", "https://www.googleapis.com/auth/drive"]
+        # creds = ServiceAccountCredentials.from_json_keyfile_name("credentials.json", scope)
+        # client = gspread.authorize(creds)
+        # sheet = client.open_by_key("1sl98lb_xKISo5m16xVl-ctNSE7xT7IIO3RYKfYaoVjw").sheet1
+        # data = sheet.get_all_records()
+        # return pd.DataFrame(data)
+        
+        # 🔴 OPTION MOCK DATA (Par défaut)
+        data = [
+            {
+                "Project Name": "Site E-commerce Luxe",
+                "Client": "Maison de Couture Marrakech",
+                "Category": "E-commerce",
+                "Description": "Refonte complète d'un site e-commerce haut de gamme avec intégration Shopify Plus, design sur-mesure et optimisation mobile.",
+                "Image": "https://images.unsplash.com/photo-1441986300917-64674bd600d8?w=800&q=80",
+                "Testimonial": "Un travail exceptionnel. Le nouveau site a augmenté nos conversions de 45% en 3 mois.",
+                "Author": "Directeur Marketing, Maison de Couture"
+            },
+            {
+                "Project Name": "Portfolio Architecte",
+                "Client": "Studio Architecture Atlas",
+                "Category": "Portfolio",
+                "Description": "Site vitrine minimaliste mettant en valeur les projets d'architecture avec galerie immersive et animations subtiles.",
+                "Image": "https://images.unsplash.com/photo-1486325212027-8081e485255e?w=800&q=80",
+                "Testimonial": "Design épuré qui met parfaitement en valeur nos réalisations. Clients très satisfaits.",
+                "Author": "Fondateur, Studio Atlas"
+            },
+            {
+                "Project Name": "Plateforme Conciergerie",
+                "Client": "Marrakech Prestige Services",
+                "Category": "Web App",
+                "Description": "Application web de gestion de conciergerie haut de gamme avec réservation en temps réel et espace client sécurisé.",
+                "Image": "https://images.unsplash.com/photo-1556742049-0cfed4f7a07d?w=800&q=80",
+                "Testimonial": "Outil indispensable pour notre activité. Interface intuitive et support réactif.",
+                "Author": "CEO, Marrakech Prestige"
+            }
+        ]
+        return pd.DataFrame(data)
+
+    except Exception as e:
+        st.error(f"Erreur de chargement des données : {e}")
+        return pd.DataFrame()
+
+# Charger les données
+df = load_data()
+
+# =============================================================================
+# 🎨 UI COMPONENTS
+# =============================================================================
+
+def render_sidebar():
+    with st.sidebar:
+        st.markdown("### 📞 Contact")
+        st.info("**WhatsApp / Tél :**\n+212 763 388 500")
+        st.info("**Email :**\ncreadesign.ma@gmail.com")
+        
+        st.markdown("---")
+        st.markdown("### 🛠 Services")
+        st.markdown("- Site Vitrine")
+        st.markdown("- E-commerce")
+        st.markdown("- Portfolio")
+        st.markdown("- Web App")
+        
+        st.markdown("---")
+        st.caption("© 2025 CreaDesign.ma")
+
+def render_hero():
+    col1, col2 = st.columns([1.2, 0.8])
+    
+    with col1:
+        st.markdown("<h1 style='font-size: 3.5rem; margin-bottom: 1rem;'>Design Web <span style='color: var(--secondary);'>Quiet Luxury</span></h1>", unsafe_allow_html=True)
+        st.markdown(
+            """
+            Je crée des sites web professionnels qui reflètent l'excellence de votre marque.
+            Design épuré, performance optimale et expérience utilisateur premium.
+            """
+        )
+        st.markdown("---")
+        c1, c2 = st.columns(2)
+        with c1:
+            if st.button("Voir Portfolio", use_container_width=True):
+                st.session_state['scroll_to'] = 'portfolio'
+        with c2:
+            if st.button("Me Contacter", use_container_width=True):
+                st.session_state['scroll_to'] = 'contact'
+
+    with col2:
+        st.image("https://images.unsplash.com/photo-1497215728101-856f4ea42174?w=800&q=80", caption="Design Minimaliste & Élégant", use_container_width=True)
+
+def render_portfolio():
+    st.markdown("<a id='portfolio'></a>", unsafe_allow_html=True)
+    st.markdown("## Portfolio Sélectif")
+    st.markdown("Une sélection de projets récents illustrant notre approche *Quiet Luxury*.")
+    
+    if df.empty:
+        st.warning("Aucune donnée disponible.")
+        return
+
+    # Grid layout
+    for index, row in df.iterrows():
+        with st.container():
+            col1, col2 = st.columns([1, 1.2])
+            
+            with col1:
+                st.image(row['Image'], use_container_width=True)
+            
+            with col2:
+                st.markdown(f"### {row['Project Name']}")
+                st.markdown(f"**Client :** {row['Client']}")
+                st.markdown(f"**Catégorie :** {row['Category']}")
+                st.markdown(row['Description'])
+                
+                with st.expander("Voir le témoignage client"):
+                    st.markdown(f"*\"{row['Testimonial']}\"*")
+                    st.markdown(f"— **{row['Author']}**")
+                
+                st.markdown("---")
+
+def render_testimonials():
+    st.markdown("## Ce que disent nos clients")
+    
+    if not df.empty:
+        cols = st.columns(3)
+        for idx, row in df.iterrows():
+            with cols[idx % 3]:
+                st.markdown(f"""
+                <div class="testimonial-card">
+                    <p class="testimonial-text">"{row['Testimonial']}"</p>
+                    <p class="testimonial-author">— {row['Author']}</p>
+                </div>
+                """, unsafe_allow_html=True)
+
+def render_contact():
+    st.markdown("<a id='contact'></a>", unsafe_allow_html=True)
+    st.markdown("## Démarrons votre projet")
+    
+    col1, col2 = st.columns([1, 1])
+    
+    with col1:
+        st.markdown("### Contactez-nous")
+        st.markdown("""
+        Discutons de votre vision et voyons comment nous pouvons la transformer en réalité digitale.
+        """)
+        
+        st.info("**📱 WhatsApp / Téléphone**\n+212 763 388 500")
+        st.info("**📧 Email**\ncreadesign.ma@gmail.com")
+        
+        st.markdown("---")
+        st.markdown("### Pourquoi nous choisir ?")
+        st.markdown("- ✅ Design *Quiet Luxury* sur-mesure")
+        st.markdown("- ✅ Optimisation SEO & Performance")
+        st.markdown("- ✅ Support réactif & maintenance")
+        st.markdown("- ✅ Approche centrée sur votre marque")
+
+    with col2:
+        with st.form("contact_form"):
+            name = st.text_input("Nom complet")
+            email = st.text_input("Email professionnel")
+            phone = st.text_input("Téléphone / WhatsApp")
+            message = st.text_area("Décrivez votre projet")
+            
+            submitted = st.form_submit_button("Envoyer ma demande")
+            
+            if submitted:
+                st.success("Merci ! Votre message a été envoyé. Nous vous recontacterons sous 24h.")
+                # Ici, vous pouvez ajouter l'envoi réel par email ou vers Google Sheets
+
+# =============================================================================
+# 🚀 MAIN APP LOGIC
+# =============================================================================
+
+def main():
+    render_sidebar()
+    
+    # Hero Section
+    render_hero()
+    
+    st.markdown("---")
+    
+    # Portfolio Section
+    render_portfolio()
+    
+    st.markdown("---")
+    
+    # Testimonials
+    render_testimonials()
+    
+    st.markdown("---")
+    
+    # Contact
+    render_contact()
+    
+    # Footer
+    st.markdown("---")
+    st.markdown("<center>© 2025 CreaDesign.ma | Tous droits réservés</center>", unsafe_allow_html=True)
+
+if __name__ == "__main__":
+    main()
